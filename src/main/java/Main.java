@@ -55,13 +55,19 @@ public class Main {
                 System.out.println(currentDirectory);
             } else if (command.equals("cd")) {
                 if (parts.length > 1) {
-                    Path target = Path.of(parts[1]);
+                    Path target;
 
-                    if (!target.isAbsolute()) {
-                        target = currentDirectory.resolve(target);
+                    if (parts[1].equals("~")) {
+                        target = Path.of(System.getenv("HOME"));
+                    } else {
+                        target = Path.of(parts[1]);
+
+                        if (!target.isAbsolute()) {
+                            target = currentDirectory.resolve(target);
+                        }
+
+                        target = target.normalize();
                     }
-
-                    target = target.normalize();
 
                     if (Files.isDirectory(target)) {
                         currentDirectory = target;
