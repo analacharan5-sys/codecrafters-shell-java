@@ -67,8 +67,6 @@ public class Main {
                 Path executable = findExecutable(command);
 
                 if (executable != null) {
-                    parts[0] = executable.toString();
-
                     ProcessBuilder pb = new ProcessBuilder(parts);
                     pb.inheritIO();
 
