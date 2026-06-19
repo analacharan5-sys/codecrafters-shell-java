@@ -155,14 +155,7 @@ public class Main {
                 Path executable = findExecutable(command);
 
                 if (executable != null) {
-                    List<String> cmd = new ArrayList<>();
-                    cmd.add(executable.toString());
-
-                    for (int i = 1; i < parts.length; i++) {
-                        cmd.add(parts[i]);
-                    }
-
-                    ProcessBuilder pb = new ProcessBuilder(cmd);
+                    ProcessBuilder pb = new ProcessBuilder(parts);
                     pb.directory(currentDirectory.toFile());
                     pb.inheritIO();
 
