@@ -6,6 +6,8 @@ import java.util.Set;
 
 public class Main {
 
+    private static Path currentDirectory = Path.of(System.getProperty("user.dir"));
+
     private static Path findExecutable(String command) {
         String pathEnv = System.getenv("PATH");
 
@@ -27,7 +29,7 @@ public class Main {
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
 
-        Set<String> builtins = Set.of("echo", "exit", "type", "pwd");
+        Set<String> builtins = Set.of("echo", "exit", "type", "pwd", "cd");
 
         while (true) {
             System.out.print("$ ");
@@ -45,7 +47,17 @@ public class Main {
                     System.out.println();
                 }
             } else if (command.equals("pwd")) {
-                System.out.println(System.getProperty("user.dir"));
+                System.out.println(currentDirectory.toAbsolutePath().normalize());
+            } else if (command.equals("cd")) {
+                if (parts.length > 1) {
+                    Path target = Path.of(parts[1]);
+
+                    if (Files.isDirectory(target)) {
+                        currentDirectory = target.toAbsolutePath().normalize();
+                    } else {
+                        System.out.println("cd: " + parts[1] + ": No such file or directory");
+                    }
+                }
             } else if (command.equals("type")) {
                 if (parts.length < 2) {
                     continue;
@@ -69,6 +81,7 @@ public class Main {
 
                 if (executable != null) {
                     ProcessBuilder pb = new ProcessBuilder(parts);
+                    pb.directory(currentDirectory.toFile());
                     pb.inheritIO();
 
                     Process process = pb.start();
