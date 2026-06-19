@@ -11,20 +11,19 @@ public class Main {
 
         while (true) {
             System.out.print("$ ");
+            if (!scanner.hasNextLine()) break;
             String input = scanner.nextLine();
             
-            // Handle exit command
             if (input.equals("exit 0")) {
                 break;
             }
 
-            // 1. Initialize redirection state
             String commandPart = input;
             String outFile = null;
             boolean isAppend = false;
+            boolean isStderr = false;
 
-            // 2. Parse the input for redirection operators
-            // Check for append (>> or 1>>) BEFORE overwrite (> or 1>)
+            // 1. Parse operators: check append (>>), then overwrite (>)
             if (input.contains(" >> ")) {
                 String[] parts = input.split(" >> ");
                 commandPart = parts[0].trim();
@@ -35,6 +34,12 @@ public class Main {
                 commandPart = parts[0].trim();
                 outFile = parts[1].trim();
                 isAppend = true;
+            } else if (input.contains(" 2>> ")) {
+                String[] parts = input.split(" 2>> ");
+                commandPart = parts[0].trim();
+                outFile = parts[1].trim();
+                isAppend = true;
+                isStderr = true;
             } else if (input.contains(" > ")) {
                 String[] parts = input.split(" > ");
                 commandPart = parts[0].trim();
@@ -45,52 +50,76 @@ public class Main {
                 commandPart = parts[0].trim();
                 outFile = parts[1].trim();
                 isAppend = false;
+            } else if (input.contains(" 2> ")) {
+                String[] parts = input.split(" 2> ");
+                commandPart = parts[0].trim();
+                outFile = parts[1].trim();
+                isAppend = false;
+                isStderr = true;
             }
 
             String[] cmdArgs = commandPart.split(" ");
             String command = cmdArgs[0];
 
-            // 3. Execute built-in command: echo
+            // 2. Execute built-in command: echo
             if (command.equals("echo")) {
-                // Extract everything after "echo "
                 String outputText = commandPart.length() > 5 ? commandPart.substring(5) : "";
                 
-                if (outFile != null) {
+                // If stdout is redirected
+                if (outFile != null && !isStderr) {
                     Path path = Paths.get(outFile);
                     if (isAppend) {
-                        // Create file if it doesn't exist, and APPEND to it
-                        Files.writeString(path, outputText + "\n", 
-                            StandardOpenOption.CREATE, 
-                            StandardOpenOption.APPEND);
+                        Files.writeString(path, outputText + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                     } else {
-                        // Create file, and TRUNCATE (overwrite) it
-                        Files.writeString(path, outputText + "\n", 
-                            StandardOpenOption.CREATE, 
-                            StandardOpenOption.TRUNCATE_EXISTING, 
-                            StandardOpenOption.WRITE);
+                        Files.writeString(path, outputText + "\n", StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
                     }
                 } else {
-                    // No redirection, print to console
+                    // Standard output prints to console
                     System.out.println(outputText);
+                    
+                    // If stderr was redirected instead, we still need to create the empty target file
+                    if (outFile != null && isStderr) {
+                        Path path = Paths.get(outFile);
+                        if (isAppend) {
+                            Files.writeString(path, "", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                        } else {
+                            Files.writeString(path, "", StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+                        }
+                    }
                 }
             } 
-            // 4. Execute external commands (ls, cat, etc.)
+            // 3. Execute external commands (ls, cat, etc.)
             else {
                 try {
                     ProcessBuilder pb = new ProcessBuilder(cmdArgs);
                     
                     if (outFile != null) {
                         File f = new File(outFile);
-                        if (isAppend) {
-                            // Tell the OS to append standard output to the file
-                            pb.redirectOutput(ProcessBuilder.Redirect.appendTo(f));
-                        } else {
-                            // Tell the OS to overwrite the file
-                            pb.redirectOutput(ProcessBuilder.Redirect.to(f));
+                        
+                        // Handle Stderr Redirection (2> or 2>>)
+                        if (isStderr) {
+                            if (isAppend) {
+                                pb.redirectError(ProcessBuilder.Redirect.appendTo(f));
+                            } else {
+                                pb.redirectError(ProcessBuilder.Redirect.to(f));
+                            }
+                            // Keep stdout printing to the console
+                            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                        } 
+                        // Handle Stdout Redirection (> or >>)
+                        else {
+                            if (isAppend) {
+                                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(f));
+                            } else {
+                                pb.redirectOutput(ProcessBuilder.Redirect.to(f));
+                            }
+                            // Keep stderr printing to the console
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                         }
                     } else {
-                        // Inherit console output if no redirection
+                        // Inherit both if no redirection
                         pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                     }
                     
                     Process process = pb.start();
