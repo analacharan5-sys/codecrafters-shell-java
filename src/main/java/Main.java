@@ -11,7 +11,7 @@ public class Main {
     public static void main(String[] args) throws Exception {
         Scanner scanner = new Scanner(System.in);
         
-        // 1. Initialize the Shell's Current Working Directory
+        // Initialize the Shell's Current Working Directory
         Path cwd = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
 
         while (true) {
@@ -69,25 +69,23 @@ public class Main {
             String[] cmdArgs = argList.toArray(new String[0]);
             String command = cmdArgs[0];
 
-            // 2. Built-in command: cd
+            // Built-in command: cd
             if (command.equals("cd")) {
                 String dirArg = cmdArgs.length > 1 ? cmdArgs[1] : "~";
                 
-                // Handle the Home directory shortcut
                 if (dirArg.startsWith("~")) {
                     dirArg = dirArg.replaceFirst("~", System.getenv("HOME"));
                 }
                 
-                // Resolve path against current working directory (handles both absolute and relative paths)
                 Path targetPath = cwd.resolve(dirArg).normalize();
                 
                 if (Files.exists(targetPath) && Files.isDirectory(targetPath)) {
-                    cwd = targetPath; // Update the shell's state
+                    cwd = targetPath;
                 } else {
                     System.out.println("cd: " + cmdArgs[1] + ": No such file or directory");
                 }
             }
-            // 3. Built-in command: echo
+            // Built-in command: echo
             else if (command.equals("echo")) {
                 String outputText = "";
                 if (argList.size() > 1) {
@@ -95,7 +93,7 @@ public class Main {
                 }
                 
                 if (outFile != null && !isStderr) {
-                    Path path = cwd.resolve(outFile).normalize(); // Resolve against CWD
+                    Path path = cwd.resolve(outFile).normalize();
                     if (isAppend) {
                         Files.writeString(path, outputText + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                     } else {
@@ -105,7 +103,7 @@ public class Main {
                     System.out.println(outputText);
                     
                     if (outFile != null && isStderr) {
-                        Path path = cwd.resolve(outFile).normalize(); // Resolve against CWD
+                        Path path = cwd.resolve(outFile).normalize();
                         if (isAppend) {
                             Files.writeString(path, "", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                         } else {
@@ -114,10 +112,95 @@ public class Main {
                     }
                 }
             } 
-            // 4. External commands
+            // External commands
             else {
                 try {
                     ProcessBuilder pb = new ProcessBuilder(cmdArgs);
+                    pb.directory(cwd.toFile()); 
                     
-                    // Crucial: Tell ProcessBuilder the current working directory!
-                    pb.directory(cwd.toFile());
+                    if (outFile != null) {
+                        File f = cwd.resolve(outFile).normalize().toFile();
+                        if (isStderr) {
+                            if (isAppend) pb.redirectError(ProcessBuilder.Redirect.appendTo(f));
+                            else pb.redirectError(ProcessBuilder.Redirect.to(f));
+                            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                        } else {
+                            if (isAppend) pb.redirectOutput(ProcessBuilder.Redirect.appendTo(f));
+                            else pb.redirectOutput(ProcessBuilder.Redirect.to(f));
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        }
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                        pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                    }
+                    
+                    Process process = pb.start();
+                    process.waitFor();
+                } catch (Exception e) {
+                    System.out.println(command + ": command not found");
+                }
+            }
+        }
+        scanner.close();
+    }
+
+    private static List<String> parseArguments(String input) {
+        List<String> args = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingle = false;
+        boolean inDouble = false;
+        boolean escaped = false;
+        boolean inArg = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (inSingle) {
+                if (c == '\'') inSingle = false;
+                else current.append(c);
+                inArg = true;
+            } else if (inDouble) {
+                if (escaped) {
+                    if (c == '\\' || c == '"' || c == '$' || c == '\n') current.append(c);
+                    else current.append('\\').append(c);
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inDouble = false;
+                } else {
+                    current.append(c);
+                }
+                inArg = true;
+            } else {
+                if (escaped) {
+                    current.append(c);
+                    escaped = false;
+                    inArg = true;
+                } else if (c == '\\') {
+                    escaped = true;
+                    inArg = true;
+                } else if (c == '\'') {
+                    inSingle = true;
+                    inArg = true;
+                } else if (c == '"') {
+                    inDouble = true;
+                    inArg = true;
+                } else if (c == ' ') {
+                    if (inArg) {
+                        args.add(current.toString());
+                        current.setLength(0);
+                        inArg = false;
+                    }
+                } else {
+                    current.append(c);
+                    inArg = true;
+                }
+            }
+        }
+        
+        if (inArg) args.add(current.toString());
+        
+        return args;
+    }
+}
