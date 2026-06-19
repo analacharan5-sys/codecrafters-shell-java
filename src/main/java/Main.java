@@ -94,47 +94,64 @@ public class Main {
 
             String[] parsed = parseCommand(input);
 
-            if (parsed.length == 0) {
-                continue;
-            }
+            String stdoutFile = null;
+            String stderrFile = null;
 
-            String redirectFile = null;
-            List<String> tokenList = new ArrayList<>();
+            List<String> argsList = new ArrayList<>();
 
             for (int i = 0; i < parsed.length; i++) {
                 if (parsed[i].equals(">") || parsed[i].equals("1>")) {
                     if (i + 1 < parsed.length) {
-                        redirectFile = parsed[i + 1];
+                        stdoutFile = parsed[i + 1];
                     }
-                    break;
+                    i++;
+                } else if (parsed[i].equals("2>")) {
+                    if (i + 1 < parsed.length) {
+                        stderrFile = parsed[i + 1];
+                    }
+                    i++;
+                } else {
+                    argsList.add(parsed[i]);
                 }
-                tokenList.add(parsed[i]);
             }
 
-            String[] parts = tokenList.toArray(new String[0]);
-
-            if (parts.length == 0) {
+            if (argsList.isEmpty()) {
                 continue;
             }
 
-            PrintStream out = System.out;
-
-            if (redirectFile != null) {
-                Path outputPath = Path.of(redirectFile);
-                if (!outputPath.isAbsolute()) {
-                    outputPath = currentDirectory.resolve(outputPath);
-                }
-
-                if (outputPath.getParent() != null) {
-                    Files.createDirectories(outputPath.getParent());
-                }
-
-                out = new PrintStream(outputPath.toFile());
-            }
-
+            String[] parts = argsList.toArray(new String[0]);
             String command = parts[0];
 
+            PrintStream out = System.out;
+            PrintStream err = System.err;
+
             try {
+                if (stdoutFile != null) {
+                    Path path = Path.of(stdoutFile);
+                    if (!path.isAbsolute()) {
+                        path = currentDirectory.resolve(path);
+                    }
+
+                    if (path.getParent() != null) {
+                        Files.createDirectories(path.getParent());
+                    }
+
+                    out = new PrintStream(path.toFile());
+                }
+
+                if (stderrFile != null) {
+                    Path path = Path.of(stderrFile);
+                    if (!path.isAbsolute()) {
+                        path = currentDirectory.resolve(path);
+                    }
+
+                    if (path.getParent() != null) {
+                        Files.createDirectories(path.getParent());
+                    }
+
+                    err = new PrintStream(path.toFile());
+                }
+
                 if (command.equals("exit")) {
                     break;
                 } else if (command.equals("echo")) {
@@ -166,11 +183,11 @@ public class Main {
                         if (Files.isDirectory(target)) {
                             currentDirectory = target;
                         } else {
-                            System.out.println("cd: " + parts[1] + ": No such file or directory");
+                            err.println("cd: " + parts[1] + ": No such file or directory");
                         }
                     }
                 } else if (command.equals("type")) {
-                    if (parts.length >= 2) {
+                    if (parts.length > 1) {
                         String target = parts[1];
 
                         if (builtins.contains(target)) {
@@ -192,27 +209,41 @@ public class Main {
                         ProcessBuilder pb = new ProcessBuilder(parts);
                         pb.directory(currentDirectory.toFile());
 
-                        if (redirectFile != null) {
-                            Path outputPath = Path.of(redirectFile);
-                            if (!outputPath.isAbsolute()) {
-                                outputPath = currentDirectory.resolve(outputPath);
+                        if (stdoutFile != null) {
+                            Path path = Path.of(stdoutFile);
+                            if (!path.isAbsolute()) {
+                                path = currentDirectory.resolve(path);
                             }
-
-                            pb.redirectOutput(outputPath.toFile());
-                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                            pb.redirectOutput(path.toFile());
                         } else {
-                            pb.inheritIO();
+                            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         }
+
+                        if (stderrFile != null) {
+                            Path path = Path.of(stderrFile);
+                            if (!path.isAbsolute()) {
+                                path = currentDirectory.resolve(path);
+                            }
+                            pb.redirectError(path.toFile());
+                        } else {
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                        }
+
+                        pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
 
                         Process process = pb.start();
                         process.waitFor();
                     } else {
-                        System.out.println(command + ": command not found");
+                        err.println(command + ": command not found");
                     }
                 }
             } finally {
                 if (out != System.out) {
                     out.close();
+                }
+
+                if (err != System.err) {
+                    err.close();
                 }
             }
         }
