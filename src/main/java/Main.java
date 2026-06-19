@@ -3,6 +3,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
@@ -23,7 +25,7 @@ public class Main {
             boolean isAppend = false;
             boolean isStderr = false;
 
-            // 1. Parse operators: check append (>>), then overwrite (>)
+            // 1. Parse operators for Redirection
             if (input.contains(" >> ")) {
                 String[] parts = input.split(" >> ");
                 commandPart = parts[0].trim();
@@ -58,14 +60,22 @@ public class Main {
                 isStderr = true;
             }
 
-            String[] cmdArgs = commandPart.split(" ");
+            // 2. Parse arguments respecting quotes instead of blind splitting
+            List<String> argList = parseArguments(commandPart);
+            if (argList.isEmpty()) continue;
+            
+            String[] cmdArgs = argList.toArray(new String[0]);
             String command = cmdArgs[0];
 
-            // 2. Execute built-in command: echo
+            // 3. Execute built-in command: echo
             if (command.equals("echo")) {
-                String outputText = commandPart.length() > 5 ? commandPart.substring(5) : "";
+                // Re-join parsed arguments with a single space. 
+                // This naturally drops extra spaces outside quotes, perfectly mirroring real shell behavior.
+                String outputText = "";
+                if (argList.size() > 1) {
+                    outputText = String.join(" ", argList.subList(1, argList.size()));
+                }
                 
-                // If stdout is redirected
                 if (outFile != null && !isStderr) {
                     Path path = Paths.get(outFile);
                     if (isAppend) {
@@ -74,10 +84,8 @@ public class Main {
                         Files.writeString(path, outputText + "\n", StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
                     }
                 } else {
-                    // Standard output prints to console
                     System.out.println(outputText);
                     
-                    // If stderr was redirected instead, we still need to create the empty target file
                     if (outFile != null && isStderr) {
                         Path path = Paths.get(outFile);
                         if (isAppend) {
@@ -88,36 +96,23 @@ public class Main {
                     }
                 }
             } 
-            // 3. Execute external commands (ls, cat, etc.)
+            // 4. Execute external commands
             else {
                 try {
                     ProcessBuilder pb = new ProcessBuilder(cmdArgs);
                     
                     if (outFile != null) {
                         File f = new File(outFile);
-                        
-                        // Handle Stderr Redirection (2> or 2>>)
                         if (isStderr) {
-                            if (isAppend) {
-                                pb.redirectError(ProcessBuilder.Redirect.appendTo(f));
-                            } else {
-                                pb.redirectError(ProcessBuilder.Redirect.to(f));
-                            }
-                            // Keep stdout printing to the console
+                            if (isAppend) pb.redirectError(ProcessBuilder.Redirect.appendTo(f));
+                            else pb.redirectError(ProcessBuilder.Redirect.to(f));
                             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-                        } 
-                        // Handle Stdout Redirection (> or >>)
-                        else {
-                            if (isAppend) {
-                                pb.redirectOutput(ProcessBuilder.Redirect.appendTo(f));
-                            } else {
-                                pb.redirectOutput(ProcessBuilder.Redirect.to(f));
-                            }
-                            // Keep stderr printing to the console
+                        } else {
+                            if (isAppend) pb.redirectOutput(ProcessBuilder.Redirect.appendTo(f));
+                            else pb.redirectOutput(ProcessBuilder.Redirect.to(f));
                             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                         }
                     } else {
-                        // Inherit both if no redirection
                         pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
                         pb.redirectError(ProcessBuilder.Redirect.INHERIT);
                     }
@@ -130,5 +125,82 @@ public class Main {
             }
         }
         scanner.close();
+    }
+
+    /**
+     * Parses a command string into a list of arguments, respecting single quotes,
+     * double quotes, and backslash escapes.
+     */
+    private static List<String> parseArguments(String input) {
+        List<String> args = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inSingle = false;
+        boolean inDouble = false;
+        boolean escaped = false;
+        boolean inArg = false; // Tracks if we've started building an argument
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (inSingle) {
+                // Inside single quotes, everything is literal. Only another single quote ends it.
+                if (c == '\'') {
+                    inSingle = false;
+                } else {
+                    current.append(c);
+                }
+                inArg = true;
+            } else if (inDouble) {
+                if (escaped) {
+                    // Inside double quotes, only specific characters are typically escaped
+                    if (c == '\\' || c == '"' || c == '$' || c == '\n') {
+                        current.append(c);
+                    } else {
+                        current.append('\\').append(c);
+                    }
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inDouble = false;
+                } else {
+                    current.append(c);
+                }
+                inArg = true;
+            } else {
+                // Outside any quotes
+                if (escaped) {
+                    current.append(c);
+                    escaped = false;
+                    inArg = true;
+                } else if (c == '\\') {
+                    escaped = true;
+                    inArg = true;
+                } else if (c == '\'') {
+                    inSingle = true;
+                    inArg = true;
+                } else if (c == '"') {
+                    inDouble = true;
+                    inArg = true;
+                } else if (c == ' ') {
+                    // Space separates arguments, unless we haven't started one yet
+                    if (inArg) {
+                        args.add(current.toString());
+                        current.setLength(0); // Clear the builder for the next argument
+                        inArg = false;
+                    }
+                } else {
+                    current.append(c);
+                    inArg = true;
+                }
+            }
+        }
+        
+        // Add the final argument if the string didn't end with a space
+        if (inArg) {
+            args.add(current.toString());
+        }
+        
+        return args;
     }
 }
