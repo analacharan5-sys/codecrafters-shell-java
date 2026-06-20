@@ -5,7 +5,7 @@ import java.util.regex.*;
 
 public class Main {
     private static final Set<String> BUILTINS =
-            Set.of("echo", "type", "pwd", "exit", "cd");
+            Set.of("echo", "type", "pwd", "exit", "cd", "jobs");
 
     private PrintStream originalOut;
     private PrintStream originalErr;
@@ -200,6 +200,10 @@ public class Main {
 
         if (parts[0].equals("pwd")) {
             System.out.println(System.getProperty("user.dir"));
+            return;
+        }
+
+        if (parts[0].equals("jobs")) {
             return;
         }
 
