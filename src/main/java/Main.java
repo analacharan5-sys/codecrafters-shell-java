@@ -27,6 +27,7 @@ public class Main {
         String line;
 
         while (true) {
+            reapBackgroundJobs(true);
             System.out.print("$ ");
             System.out.flush();
             line = reader.readLine();
@@ -272,6 +273,10 @@ public class Main {
     }
 
     private void handleJobs() {
+        reapBackgroundJobs(false);
+    }
+
+    private void reapBackgroundJobs(boolean printOnlyDone) {
         List<JobInfo> toRemove = new ArrayList<>();
         int size = backgroundJobs.size();
 
@@ -285,8 +290,10 @@ public class Main {
             }
 
             if (job.process.isAlive()) {
-                String statusField = String.format("%-24s", "Running");
-                System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command + " &");
+                if (!printOnlyDone) {
+                    String statusField = String.format("%-24s", "Running");
+                    System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command + " &");
+                }
             } else {
                 String statusField = String.format("%-24s", "Done");
                 System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command);
