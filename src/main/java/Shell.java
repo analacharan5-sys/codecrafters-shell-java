@@ -106,8 +106,12 @@ public class Shell {
         return new RedirectionInfo(command, null, false);
     }
 
-    private void executeActualCommand(String command) throws IOException {
+    private void executeActualCommand(String command) {
         String[] parts = command.split("\\s+");
+        
+        if (parts.length == 0) {
+            return;
+        }
         
         // Handle built-in commands
         if (parts[0].equals("echo")) {
@@ -116,12 +120,20 @@ public class Shell {
         }
 
         if (parts[0].equals("cat")) {
-            handleCat(parts);
+            try {
+                handleCat(parts);
+            } catch (IOException e) {
+                originalErr.println("cat: " + e.getMessage());
+            }
             return;
         }
 
         if (parts[0].equals("ls")) {
-            handleLs(parts);
+            try {
+                handleLs(parts);
+            } catch (IOException e) {
+                originalErr.println("ls: " + e.getMessage());
+            }
             return;
         }
 
@@ -140,16 +152,24 @@ public class Shell {
                 return;
             }
             try {
-                Files.setAttribute(Paths.get(parts[1]), "ignored", null);
-                System.setProperty("user.dir", new File(parts[1]).getAbsolutePath());
+                File dir = new File(parts[1]);
+                if (dir.exists() && dir.isDirectory()) {
+                    System.setProperty("user.dir", dir.getAbsolutePath());
+                } else {
+                    originalErr.println("cd: no such file or directory");
+                }
             } catch (Exception e) {
-                originalErr.println("cd: no such file or directory");
+                originalErr.println("cd: " + e.getMessage());
             }
             return;
         }
 
         // Try to execute as external command
-        executeExternalCommand(parts);
+        try {
+            executeExternalCommand(parts);
+        } catch (IOException e) {
+            originalErr.println("Error executing command: " + e.getMessage());
+        }
     }
 
     private void handleEcho(String[] parts) {
@@ -163,7 +183,7 @@ public class Shell {
 
     private void handleCat(String[] parts) throws IOException {
         if (parts.length < 2) {
-            System.out.println("cat: missing file argument");
+            originalErr.println("cat: missing file argument");
             return;
         }
 
