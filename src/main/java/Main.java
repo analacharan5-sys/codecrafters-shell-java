@@ -34,20 +34,69 @@ public class Main {
                 break;
             }
 
-            // stderr redirection: 2>
+            // stderr redirection (2>)
             if (input.contains("2>")) {
                 String[] parts = input.split("2>", 2);
 
                 String commandPart = parts[0].trim();
                 String fileName = parts[1].trim();
 
-                Process process = new ProcessBuilder(
-                        commandPart.split("\\s+")
-                ).start();
+                String[] tokens = commandPart.split("\\s+");
 
+                if (tokens[0].equals("echo")) {
+                    String stdout = String.join(
+                            " ",
+                            Arrays.copyOfRange(tokens, 1, tokens.length)
+                    ) + "\n";
+
+                    Files.writeString(
+                            Paths.get(fileName),
+                            "",
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.TRUNCATE_EXISTING
+                    );
+
+                    System.out.print(stdout);
+                    continue;
+                }
+
+                if (tokens[0].equals("pwd")) {
+                    String stdout = System.getProperty("user.dir") + "\n";
+
+                    Files.writeString(
+                            Paths.get(fileName),
+                            "",
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.TRUNCATE_EXISTING
+                    );
+
+                    System.out.print(stdout);
+                    continue;
+                }
+
+                if (tokens[0].equals("type")) {
+                    String stdout = executeCommand(commandPart);
+
+                    Files.writeString(
+                            Paths.get(fileName),
+                            "",
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.TRUNCATE_EXISTING
+                    );
+
+                    System.out.print(stdout);
+                    continue;
+                }
+
+                Process process = new ProcessBuilder(tokens).start();
+
+                String stdout;
                 String stderr;
 
-                try (InputStream es = process.getErrorStream()) {
+                try (InputStream is = process.getInputStream();
+                     InputStream es = process.getErrorStream()) {
+
+                    stdout = new String(is.readAllBytes());
                     stderr = new String(es.readAllBytes());
                 }
 
@@ -60,10 +109,11 @@ public class Main {
                         StandardOpenOption.TRUNCATE_EXISTING
                 );
 
+                System.out.print(stdout);
                 continue;
             }
 
-            // stdout append: 1>>
+            // stdout append (1>>)
             if (input.contains("1>>")) {
                 String[] parts = input.split("1>>", 2);
 
@@ -82,7 +132,7 @@ public class Main {
                 continue;
             }
 
-            // stdout append: >>
+            // stdout append (>>)
             if (input.contains(">>")) {
                 String[] parts = input.split(">>", 2);
 
@@ -101,7 +151,7 @@ public class Main {
                 continue;
             }
 
-            // stdout overwrite: >
+            // stdout overwrite (>)
             if (input.contains(">")) {
                 String[] parts = input.split(">", 2);
 
