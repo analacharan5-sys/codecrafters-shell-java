@@ -272,25 +272,29 @@ public class Main {
     }
 
     private void handleJobs() {
-        List<JobInfo> runningJobs = new ArrayList<>();
-        for (JobInfo job : backgroundJobs) {
-            if (job.process.isAlive()) {
-                runningJobs.add(job);
-            }
-        }
+        List<JobInfo> toRemove = new ArrayList<>();
+        int size = backgroundJobs.size();
 
-        int size = runningJobs.size();
         for (int i = 0; i < size; i++) {
-            JobInfo job = runningJobs.get(i);
+            JobInfo job = backgroundJobs.get(i);
             String marker = " ";
             if (i == size - 1) {
                 marker = "+";
             } else if (i == size - 2) {
                 marker = "-";
             }
-            String statusField = String.format("%-24s", "Running");
-            System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command + " &");
+
+            if (job.process.isAlive()) {
+                String statusField = String.format("%-24s", "Running");
+                System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command + " &");
+            } else {
+                String statusField = String.format("%-24s", "Done");
+                System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command);
+                toRemove.add(job);
+            }
         }
+
+        backgroundJobs.removeAll(toRemove);
     }
 
     private void handleType(String[] parts) {
