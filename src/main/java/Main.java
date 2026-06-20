@@ -471,11 +471,11 @@ public class Main {
     }
 
     private boolean checkCommandExists(String cmd) {
-        if (cmd.contains("/") || cmd.contains("\\")) {
-            File file = new File(cmd);
-            return file.exists();
+        if (findExecutable(cmd) != null) {
+            return true;
         }
-        return findExecutable(cmd) != null;
+        File file = new File(cmd);
+        return file.exists();
     }
 
     private void executePipeline(List<ParsedSegment> segments, boolean isBackground) throws IOException {
