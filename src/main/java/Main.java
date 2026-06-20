@@ -10,7 +10,6 @@ public class Main {
     private PrintStream originalOut;
     private PrintStream originalErr;
     private final List<JobInfo> backgroundJobs = new ArrayList<>();
-    private int nextJobNumber = 1;
 
     public Main() {
         this.originalOut = System.out;
@@ -376,7 +375,18 @@ public class Main {
         Process p = pb.start();
         if (isBackground) {
             long pid = p.pid();
-            int jobNum = nextJobNumber++;
+            int jobNum;
+            if (backgroundJobs.isEmpty()) {
+                jobNum = 1;
+            } else {
+                int maxJobNum = 0;
+                for (JobInfo job : backgroundJobs) {
+                    if (job.jobNumber > maxJobNum) {
+                        maxJobNum = job.jobNumber;
+                    }
+                }
+                jobNum = maxJobNum + 1;
+            }
             System.out.println("[" + jobNum + "] " + pid);
             backgroundJobs.add(new JobInfo(jobNum, pid, p, String.join(" ", parts)));
         } else {
