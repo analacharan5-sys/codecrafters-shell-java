@@ -151,6 +151,25 @@ public class Main {
                 continue;
             }
 
+            // stdout overwrite (1>)
+            if (input.contains("1>")) {
+                String[] parts = input.split("1>", 2);
+
+                String commandPart = parts[0].trim();
+                String fileName = parts[1].trim();
+
+                String output = executeCommand(commandPart);
+
+                Files.writeString(
+                        Paths.get(fileName),
+                        output,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.TRUNCATE_EXISTING
+                );
+
+                continue;
+            }
+
             // stdout overwrite (>)
             if (input.contains(">")) {
                 String[] parts = input.split(">", 2);
