@@ -564,7 +564,8 @@ public class Main {
 
             if (isBuiltin(seg.parts[0])) {
                 Thread t = new Thread(() -> {
-                    try (PrintStream out = new PrintStream(outStreams[index])) {
+                    PrintStream out = (outStreams[index] == System.out) ? System.out : new PrintStream(outStreams[index]);
+                    try {
                         PrintStream err = System.err;
                         FileOutputStream errFos = null;
                         if (seg.redirectFile != null && seg.redirectStream == 2) {
@@ -583,7 +584,13 @@ public class Main {
                             err.flush();
                             errFos.close();
                         }
-                    } catch (IOException ignored) {}
+                    } catch (IOException ignored) {
+                    } finally {
+                        if (outStreams[index] != System.out) {
+                            out.flush();
+                            out.close();
+                        }
+                    }
                 });
                 builtinThreads[i] = t;
                 if (i == n - 1) {
