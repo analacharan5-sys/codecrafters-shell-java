@@ -24,21 +24,19 @@ public class Main {
                 break;
             }
 
-            String input = scanner.nextLine().trim();
+            String input = scanner.nextLine();
 
-            if (input.isEmpty()) {
+            if (input.trim().isEmpty()) {
                 continue;
             }
 
-            if (input.equals("exit 0")) {
+            if (input.trim().equals("exit 0")) {
                 break;
             }
 
-            // Append redirection (>> or 1>>)
-            if (input.contains("1>>") || input.contains(">>")) {
-                String operator = input.contains("1>>") ? "1>>" : ">>";
-
-                String[] parts = input.split(java.util.regex.Pattern.quote(operator), 2);
+            // 1>> has priority over >>
+            if (input.contains("1>>")) {
+                String[] parts = input.split("1>>", 2);
 
                 String commandPart = parts[0].trim();
                 String fileName = parts[1].trim();
@@ -55,7 +53,24 @@ public class Main {
                 continue;
             }
 
-            // Overwrite redirection (>)
+            if (input.contains(">>")) {
+                String[] parts = input.split(">>", 2);
+
+                String commandPart = parts[0].trim();
+                String fileName = parts[1].trim();
+
+                String output = executeCommand(commandPart);
+
+                Files.writeString(
+                        Paths.get(fileName),
+                        output,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.APPEND
+                );
+
+                continue;
+            }
+
             if (input.contains(">")) {
                 String[] parts = input.split(">", 2);
 
@@ -79,7 +94,7 @@ public class Main {
     }
 
     private static String executeCommand(String commandLine) throws Exception {
-        String[] tokens = commandLine.split("\\s+");
+        String[] tokens = commandLine.trim().split("\\s+");
 
         if (tokens.length == 0) {
             return "";
@@ -88,8 +103,10 @@ public class Main {
         String command = tokens[0];
 
         if (command.equals("echo")) {
-            return String.join(" ",
-                    Arrays.copyOfRange(tokens, 1, tokens.length)) + "\n";
+            return String.join(
+                    " ",
+                    Arrays.copyOfRange(tokens, 1, tokens.length)
+            ) + "\n";
         }
 
         if (command.equals("pwd")) {
@@ -116,19 +133,23 @@ public class Main {
             return target + ": not found\n";
         }
 
-        Process process = new ProcessBuilder(tokens)
-                .redirectErrorStream(true)
-                .start();
+        try {
+            Process process = new ProcessBuilder(tokens)
+                    .redirectErrorStream(true)
+                    .start();
 
-        String output;
+            String output;
 
-        try (InputStream is = process.getInputStream()) {
-            output = new String(is.readAllBytes());
+            try (InputStream is = process.getInputStream()) {
+                output = new String(is.readAllBytes());
+            }
+
+            process.waitFor();
+
+            return output;
+        } catch (Exception e) {
+            return command + ": command not found\n";
         }
-
-        process.waitFor();
-
-        return output;
     }
 
     private static String findExecutable(String command) {
