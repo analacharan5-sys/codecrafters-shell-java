@@ -34,7 +34,36 @@ public class Main {
                 break;
             }
 
-            // 1>> has priority over >>
+            // stderr redirection: 2>
+            if (input.contains("2>")) {
+                String[] parts = input.split("2>", 2);
+
+                String commandPart = parts[0].trim();
+                String fileName = parts[1].trim();
+
+                Process process = new ProcessBuilder(
+                        commandPart.split("\\s+")
+                ).start();
+
+                String stderr;
+
+                try (InputStream es = process.getErrorStream()) {
+                    stderr = new String(es.readAllBytes());
+                }
+
+                process.waitFor();
+
+                Files.writeString(
+                        Paths.get(fileName),
+                        stderr,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.TRUNCATE_EXISTING
+                );
+
+                continue;
+            }
+
+            // stdout append: 1>>
             if (input.contains("1>>")) {
                 String[] parts = input.split("1>>", 2);
 
@@ -53,6 +82,7 @@ public class Main {
                 continue;
             }
 
+            // stdout append: >>
             if (input.contains(">>")) {
                 String[] parts = input.split(">>", 2);
 
@@ -71,6 +101,7 @@ public class Main {
                 continue;
             }
 
+            // stdout overwrite: >
             if (input.contains(">")) {
                 String[] parts = input.split(">", 2);
 
@@ -134,9 +165,7 @@ public class Main {
         }
 
         try {
-            Process process = new ProcessBuilder(tokens)
-                    .redirectErrorStream(true)
-                    .start();
+            Process process = new ProcessBuilder(tokens).start();
 
             String output;
 
