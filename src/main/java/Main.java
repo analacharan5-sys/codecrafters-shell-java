@@ -9,6 +9,8 @@ public class Main {
 
     private PrintStream originalOut;
     private PrintStream originalErr;
+    private final List<JobInfo> backgroundJobs = new ArrayList<>();
+    private int nextJobNumber = 1;
 
     public Main() {
         this.originalOut = System.out;
@@ -181,6 +183,16 @@ public class Main {
         if (argsList.isEmpty()) {
             return;
         }
+
+        boolean isBackground = false;
+        if (argsList.get(argsList.size() - 1).equals("&")) {
+            isBackground = true;
+            argsList.remove(argsList.size() - 1);
+        }
+
+        if (argsList.isEmpty()) {
+            return;
+        }
         String[] parts = argsList.toArray(new String[0]);
         
         // Handle built-in commands
@@ -243,7 +255,7 @@ public class Main {
 
         // Try to execute as external command
         try {
-            executeExternalCommand(parts, redirectFile, isAppend, redirectStream);
+            executeExternalCommand(parts, redirectFile, isAppend, redirectStream, isBackground);
         } catch (IOException e) {
             System.err.println(parts[0] + ": command not found");
         }
@@ -296,7 +308,7 @@ public class Main {
         return null;
     }
 
-    private void executeExternalCommand(String[] parts, String redirectFile, boolean isAppend, int redirectStream) throws IOException {
+    private void executeExternalCommand(String[] parts, String redirectFile, boolean isAppend, int redirectStream, boolean isBackground) throws IOException {
         ProcessBuilder pb = new ProcessBuilder(parts);
         pb.directory(new File(System.getProperty("user.dir")));
         
@@ -328,10 +340,17 @@ public class Main {
         }
         
         Process p = pb.start();
-        try {
-            p.waitFor();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        if (isBackground) {
+            long pid = p.pid();
+            int jobNum = nextJobNumber++;
+            System.out.println("[" + jobNum + "] " + pid);
+            backgroundJobs.add(new JobInfo(jobNum, pid, p, String.join(" ", parts)));
+        } else {
+            try {
+                p.waitFor();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -428,6 +447,20 @@ public class Main {
             this.file = file;
             this.isAppend = isAppend;
             this.redirectStream = redirectStream;
+        }
+    }
+
+    static class JobInfo {
+        int jobNumber;
+        long pid;
+        Process process;
+        String command;
+
+        JobInfo(int jobNumber, long pid, Process process, String command) {
+            this.jobNumber = jobNumber;
+            this.pid = pid;
+            this.process = process;
+            this.command = command;
         }
     }
 }
