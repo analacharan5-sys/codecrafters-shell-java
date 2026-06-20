@@ -503,6 +503,15 @@ public class Main {
         return file.exists();
     }
 
+    private void transferWithFlush(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[4096];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+            out.flush();
+        }
+    }
+
     private void executePipeline(List<ParsedSegment> segments, boolean isBackground) throws IOException {
         int n = segments.size();
 
@@ -661,7 +670,7 @@ public class Main {
                     Thread pipeThread = new Thread(() -> {
                         try (InputStream in = inStreams[index];
                              OutputStream out = p.getOutputStream()) {
-                            in.transferTo(out);
+                            transferWithFlush(in, out);
                         } catch (IOException ignored) {}
                     });
                     pipeThread.start();
@@ -671,7 +680,7 @@ public class Main {
                     Thread pipeThread = new Thread(() -> {
                         try (InputStream in = p.getInputStream();
                              OutputStream out = outStreams[index]) {
-                            in.transferTo(out);
+                            transferWithFlush(in, out);
                         } catch (IOException ignored) {}
                     });
                     pipeThread.start();
