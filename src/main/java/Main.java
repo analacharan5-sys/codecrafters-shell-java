@@ -216,6 +216,7 @@ public class Main {
         }
 
         if (parts[0].equals("jobs")) {
+            handleJobs();
             return;
         }
 
@@ -268,6 +269,17 @@ public class Main {
             sb.append(parts[i]);
         }
         System.out.println(sb.toString());
+    }
+
+    private void handleJobs() {
+        for (int i = 0; i < backgroundJobs.size(); i++) {
+            JobInfo job = backgroundJobs.get(i);
+            if (job.process.isAlive()) {
+                String marker = (i == backgroundJobs.size() - 1) ? "+" : " ";
+                String statusField = String.format("%-24s", "Running");
+                System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command + " &");
+            }
+        }
     }
 
     private void handleType(String[] parts) {
