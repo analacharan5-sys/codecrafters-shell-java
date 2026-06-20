@@ -46,25 +46,98 @@ public class Main {
         }
     }
 
+    static class ParsedSegment {
+        String[] parts;
+        String redirectFile;
+        boolean isAppend;
+        int redirectStream;
+    }
+
     private void executeCommand(String command) throws IOException {
-        // Parse redirection
+        List<String> segments = splitPipeline(command);
+        if (segments.isEmpty()) {
+            return;
+        }
+
+        if (segments.size() == 1) {
+            executeSingleCommand(segments.get(0));
+        } else {
+            executePipelineCommand(segments);
+        }
+    }
+
+    private void executeSingleCommand(String command) throws IOException {
         RedirectionInfo redirectInfo = parseRedirection(command);
         String actualCommand = redirectInfo.command;
         String redirectFile = redirectInfo.file;
         boolean isAppend = redirectInfo.isAppend;
         int redirectStream = redirectInfo.redirectStream;
 
-        // Setup output/error redirection if needed
+        List<String> argsList = parseArguments(actualCommand);
+        if (argsList.isEmpty()) {
+            return;
+        }
+
+        boolean isBackground = false;
+        if (argsList.get(argsList.size() - 1).equals("&")) {
+            isBackground = true;
+            argsList.remove(argsList.size() - 1);
+        }
+
+        if (argsList.isEmpty()) {
+            return;
+        }
+        String[] parts = argsList.toArray(new String[0]);
+
+        // Handle built-in commands
+        if (parts[0].equals("echo")) {
+            executeBuiltinWithRedirection(parts, redirectFile, isAppend, redirectStream, () -> handleEcho(parts));
+            return;
+        }
+        if (parts[0].equals("type")) {
+            executeBuiltinWithRedirection(parts, redirectFile, isAppend, redirectStream, () -> handleType(parts));
+            return;
+        }
+        if (parts[0].equals("exit")) {
+            System.exit(parts.length > 1 ? Integer.parseInt(parts[1]) : 0);
+        }
+        if (parts[0].equals("pwd")) {
+            executeBuiltinWithRedirection(parts, redirectFile, isAppend, redirectStream, () -> System.out.println(System.getProperty("user.dir")));
+            return;
+        }
+        if (parts[0].equals("jobs")) {
+            executeBuiltinWithRedirection(parts, redirectFile, isAppend, redirectStream, () -> handleJobs());
+            return;
+        }
+        if (parts[0].equals("cd")) {
+            executeBuiltinWithRedirection(parts, redirectFile, isAppend, redirectStream, () -> handleCd(parts));
+            return;
+        }
+
+        // External command
+        ParsedSegment seg = new ParsedSegment();
+        seg.parts = parts;
+        seg.redirectFile = redirectFile;
+        seg.isAppend = isAppend;
+        seg.redirectStream = redirectStream;
+
+        try {
+            executePipeline(List.of(seg), isBackground);
+        } catch (IOException e) {
+            System.err.println(parts[0] + ": command not found");
+        }
+    }
+
+    private void executeBuiltinWithRedirection(String[] parts, String redirectFile, boolean isAppend, int redirectStream, Runnable action) {
         PrintStream redirectedStream = null;
         FileOutputStream fos = null;
 
         if (redirectFile != null) {
             try {
-                // Create file if it doesn't exist, and open in append or overwrite mode
                 File file = new File(redirectFile);
                 File parent = file.getParentFile();
                 if (parent != null) {
-                    parent.mkdirs(); // Create parent directories if needed
+                    parent.mkdirs();
                 }
                 fos = new FileOutputStream(file, isAppend);
                 redirectedStream = new PrintStream(fos);
@@ -82,15 +155,49 @@ public class Main {
         }
 
         try {
-            executeActualCommand(actualCommand, redirectFile, isAppend, redirectStream);
+            action.run();
         } finally {
-            // Restore stdout and stderr
             System.setOut(originalOut);
             System.setErr(originalErr);
             if (fos != null) {
                 redirectedStream.flush();
-                redirectedStream.close();
+                try {
+                    redirectedStream.close();
+                } catch (Exception ignored) {}
             }
+        }
+    }
+
+    private void handleCd(String[] parts) {
+        if (parts.length < 2) {
+            System.out.println("cd: missing argument");
+            return;
+        }
+        try {
+            String targetPath = parts[1];
+            if (targetPath.equals("~")) {
+                targetPath = System.getenv("HOME");
+                if (targetPath == null) {
+                    targetPath = System.getProperty("user.home");
+                }
+            } else if (targetPath.startsWith("~/")) {
+                String home = System.getenv("HOME");
+                if (home == null) {
+                    home = System.getProperty("user.home");
+                }
+                targetPath = home + targetPath.substring(1);
+            }
+            File dir = new File(targetPath);
+            if (!dir.isAbsolute()) {
+                dir = new File(System.getProperty("user.dir"), targetPath);
+            }
+            if (dir.exists() && dir.isDirectory()) {
+                System.setProperty("user.dir", dir.getAbsoluteFile().toPath().normalize().toString());
+            } else {
+                System.err.println("cd: " + parts[1] + ": No such file or directory");
+            }
+        } catch (Exception e) {
+            System.err.println("cd: " + e.getMessage());
         }
     }
 
@@ -178,88 +285,104 @@ public class Main {
         return new RedirectionInfo(command, null, false, 1);
     }
 
-    private void executeActualCommand(String command, String redirectFile, boolean isAppend, int redirectStream) {
-        List<String> argsList = parseArguments(command);
-        if (argsList.isEmpty()) {
-            return;
-        }
+    private List<String> splitPipeline(String command) {
+        List<String> segments = new ArrayList<>();
+        StringBuilder currentSegment = new StringBuilder();
+        int length = command.length();
+        boolean inSingleQuotes = false;
+        boolean inDoubleQuotes = false;
+        boolean escaped = false;
 
+        for (int i = 0; i < length; i++) {
+            char c = command.charAt(i);
+
+            if (escaped) {
+                currentSegment.append(c);
+                escaped = false;
+                continue;
+            }
+
+            if (inSingleQuotes) {
+                if (c == '\'') {
+                    inSingleQuotes = false;
+                }
+                currentSegment.append(c);
+                continue;
+            }
+
+            if (inDoubleQuotes) {
+                if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inDoubleQuotes = false;
+                }
+                currentSegment.append(c);
+                continue;
+            }
+
+            if (c == '\\') {
+                escaped = true;
+                currentSegment.append(c);
+                continue;
+            }
+            if (c == '\'') {
+                inSingleQuotes = true;
+                currentSegment.append(c);
+                continue;
+            }
+            if (c == '"') {
+                inDoubleQuotes = true;
+                currentSegment.append(c);
+                continue;
+            }
+
+            if (c == '|') {
+                segments.add(currentSegment.toString());
+                currentSegment.setLength(0);
+            } else {
+                currentSegment.append(c);
+            }
+        }
+        segments.add(currentSegment.toString());
+        return segments;
+    }
+
+    private void executePipelineCommand(List<String> segments) throws IOException {
+        List<ParsedSegment> parsedSegments = new ArrayList<>();
         boolean isBackground = false;
-        if (argsList.get(argsList.size() - 1).equals("&")) {
-            isBackground = true;
-            argsList.remove(argsList.size() - 1);
-        }
 
-        if (argsList.isEmpty()) {
-            return;
-        }
-        String[] parts = argsList.toArray(new String[0]);
-        
-        // Handle built-in commands
-        if (parts[0].equals("echo")) {
-            handleEcho(parts);
-            return;
-        }
-
-        if (parts[0].equals("type")) {
-            handleType(parts);
-            return;
-        }
-
-        if (parts[0].equals("exit")) {
-            System.exit(parts.length > 1 ? Integer.parseInt(parts[1]) : 0);
-        }
-
-        if (parts[0].equals("pwd")) {
-            System.out.println(System.getProperty("user.dir"));
-            return;
-        }
-
-        if (parts[0].equals("jobs")) {
-            handleJobs();
-            return;
-        }
-
-        if (parts[0].equals("cd")) {
-            if (parts.length < 2) {
-                System.out.println("cd: missing argument");
-                return;
+        for (int i = 0; i < segments.size(); i++) {
+            String segStr = segments.get(i);
+            RedirectionInfo redirectInfo = parseRedirection(segStr);
+            List<String> argsList = parseArguments(redirectInfo.command);
+            if (argsList.isEmpty()) {
+                continue;
             }
-            try {
-                String targetPath = parts[1];
-                if (targetPath.equals("~")) {
-                    targetPath = System.getenv("HOME");
-                    if (targetPath == null) {
-                        targetPath = System.getProperty("user.home");
-                    }
-                } else if (targetPath.startsWith("~/")) {
-                    String home = System.getenv("HOME");
-                    if (home == null) {
-                        home = System.getProperty("user.home");
-                    }
-                    targetPath = home + targetPath.substring(1);
+
+            if (i == segments.size() - 1) {
+                if (argsList.get(argsList.size() - 1).equals("&")) {
+                    isBackground = true;
+                    argsList.remove(argsList.size() - 1);
                 }
-                File dir = new File(targetPath);
-                if (!dir.isAbsolute()) {
-                    dir = new File(System.getProperty("user.dir"), targetPath);
-                }
-                if (dir.exists() && dir.isDirectory()) {
-                    System.setProperty("user.dir", dir.getAbsoluteFile().toPath().normalize().toString());
-                } else {
-                    System.err.println("cd: " + parts[1] + ": No such file or directory");
-                }
-            } catch (Exception e) {
-                System.err.println("cd: " + e.getMessage());
             }
+
+            if (argsList.isEmpty()) {
+                continue;
+            }
+
+            ParsedSegment parsed = new ParsedSegment();
+            parsed.parts = argsList.toArray(new String[0]);
+            parsed.redirectFile = redirectInfo.file;
+            parsed.isAppend = redirectInfo.isAppend;
+            parsed.redirectStream = redirectInfo.redirectStream;
+            parsedSegments.add(parsed);
+        }
+
+        if (parsedSegments.isEmpty()) {
             return;
         }
 
-        // Try to execute as external command
-        try {
-            executeExternalCommand(parts, redirectFile, isAppend, redirectStream, isBackground);
-        } catch (IOException e) {
-            System.err.println(parts[0] + ": command not found");
-        }
+        executePipeline(parsedSegments, isBackground);
     }
 
     private void handleEcho(String[] parts) {
@@ -331,50 +454,105 @@ public class Main {
             return null;
         }
 
+        String[] extensions = System.getProperty("os.name").toLowerCase().contains("win")
+                ? new String[]{"", ".exe", ".bat", ".cmd"}
+                : new String[]{""};
+
         for (String directory : pathEnvironment.split(File.pathSeparator)) {
-            Path path = Paths.get(directory, command);
-            if (Files.exists(path) && Files.isExecutable(path)) {
-                return path.toString();
+            for (String ext : extensions) {
+                Path path = Paths.get(directory, command + ext);
+                if (Files.exists(path) && Files.isExecutable(path)) {
+                    return path.toString();
+                }
             }
         }
 
         return null;
     }
 
-    private void executeExternalCommand(String[] parts, String redirectFile, boolean isAppend, int redirectStream, boolean isBackground) throws IOException {
-        ProcessBuilder pb = new ProcessBuilder(parts);
-        pb.directory(new File(System.getProperty("user.dir")));
-        
-        if (redirectFile != null) {
-            File file = new File(redirectFile);
-            File parent = file.getParentFile();
-            if (parent != null) {
-                parent.mkdirs(); // Create parent directories if needed
+    private boolean checkCommandExists(String cmd) {
+        if (cmd.contains("/") || cmd.contains("\\")) {
+            File file = new File(cmd);
+            return file.exists();
+        }
+        return findExecutable(cmd) != null;
+    }
+
+    private void executePipeline(List<ParsedSegment> segments, boolean isBackground) throws IOException {
+        for (ParsedSegment seg : segments) {
+            if (!checkCommandExists(seg.parts[0])) {
+                throw new IOException(seg.parts[0] + ": command not found");
             }
-            
-            if (redirectStream == 1) { // Redirect stdout
-                if (isAppend) {
-                    pb.redirectOutput(ProcessBuilder.Redirect.appendTo(file));
-                } else {
-                    pb.redirectOutput(ProcessBuilder.Redirect.to(file));
+        }
+
+        List<ProcessBuilder> builders = new ArrayList<>();
+        int n = segments.size();
+
+        for (int i = 0; i < n; i++) {
+            ParsedSegment seg = segments.get(i);
+            ProcessBuilder pb = new ProcessBuilder(seg.parts);
+            pb.directory(new File(System.getProperty("user.dir")));
+
+            // Configure stderr
+            if (seg.redirectFile != null && seg.redirectStream == 2) {
+                File file = new File(seg.redirectFile);
+                File parent = file.getParentFile();
+                if (parent != null) {
+                    parent.mkdirs();
                 }
-                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-            } else if (redirectStream == 2) { // Redirect stderr
-                if (isAppend) {
+                if (seg.isAppend) {
                     pb.redirectError(ProcessBuilder.Redirect.appendTo(file));
                 } else {
                     pb.redirectError(ProcessBuilder.Redirect.to(file));
                 }
-                pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             }
-            pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
-        } else {
-            pb.inheritIO();
+
+            // Configure stdin
+            if (i == 0) {
+                pb.redirectInput(ProcessBuilder.Redirect.INHERIT);
+            }
+
+            // Configure stdout
+            if (i == n - 1) {
+                if (seg.redirectFile != null && seg.redirectStream == 1) {
+                    File file = new File(seg.redirectFile);
+                    File parent = file.getParentFile();
+                    if (parent != null) {
+                        parent.mkdirs();
+                    }
+                    if (seg.isAppend) {
+                        pb.redirectOutput(ProcessBuilder.Redirect.appendTo(file));
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.to(file));
+                    }
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                }
+            } else {
+                if (seg.redirectFile != null && seg.redirectStream == 1) {
+                    File file = new File(seg.redirectFile);
+                    File parent = file.getParentFile();
+                    if (parent != null) {
+                        parent.mkdirs();
+                    }
+                    if (seg.isAppend) {
+                        pb.redirectOutput(ProcessBuilder.Redirect.appendTo(file));
+                    } else {
+                        pb.redirectOutput(ProcessBuilder.Redirect.to(file));
+                    }
+                }
+            }
+
+            builders.add(pb);
         }
-        
-        Process p = pb.start();
+
+        List<Process> processes = ProcessBuilder.startPipeline(builders);
+
         if (isBackground) {
-            long pid = p.pid();
+            Process lastProcess = processes.get(processes.size() - 1);
+            long pid = lastProcess.pid();
             int jobNum;
             if (backgroundJobs.isEmpty()) {
                 jobNum = 1;
@@ -388,12 +566,21 @@ public class Main {
                 jobNum = maxJobNum + 1;
             }
             System.out.println("[" + jobNum + "] " + pid);
-            backgroundJobs.add(new JobInfo(jobNum, pid, p, String.join(" ", parts)));
+
+            List<String> cmdParts = new ArrayList<>();
+            for (ParsedSegment seg : segments) {
+                cmdParts.add(String.join(" ", seg.parts));
+            }
+            String commandLine = String.join(" | ", cmdParts);
+
+            backgroundJobs.add(new JobInfo(jobNum, pid, lastProcess, commandLine));
         } else {
-            try {
-                p.waitFor();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+            for (Process p : processes) {
+                try {
+                    p.waitFor();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
     }
