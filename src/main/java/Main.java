@@ -272,13 +272,24 @@ public class Main {
     }
 
     private void handleJobs() {
-        for (int i = 0; i < backgroundJobs.size(); i++) {
-            JobInfo job = backgroundJobs.get(i);
+        List<JobInfo> runningJobs = new ArrayList<>();
+        for (JobInfo job : backgroundJobs) {
             if (job.process.isAlive()) {
-                String marker = (i == backgroundJobs.size() - 1) ? "+" : " ";
-                String statusField = String.format("%-24s", "Running");
-                System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command + " &");
+                runningJobs.add(job);
             }
+        }
+
+        int size = runningJobs.size();
+        for (int i = 0; i < size; i++) {
+            JobInfo job = runningJobs.get(i);
+            String marker = " ";
+            if (i == size - 1) {
+                marker = "+";
+            } else if (i == size - 2) {
+                marker = "-";
+            }
+            String statusField = String.format("%-24s", "Running");
+            System.out.println("[" + job.jobNumber + "]" + marker + "  " + statusField + job.command + " &");
         }
     }
 
