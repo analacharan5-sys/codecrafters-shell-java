@@ -1,268 +1,298 @@
-```java
-import java.io.File;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardOpenOption;
-import java.util.Arrays;
-import java.util.Scanner;
-import java.util.Set;
+Copy from the first `import` through the final `}`. Do not include any backticks.
 
-public class Main {
+    import java.io.File;
+    import java.io.InputStream;
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    import java.nio.file.Paths;
+    import java.nio.file.StandardOpenOption;
+    import java.util.Arrays;
+    import java.util.Scanner;
+    import java.util.Set;
 
-    private static final Set<String> BUILTINS =
-            Set.of("echo", "type", "pwd");
+    public class Main {
 
-    public static void main(String[] args) throws Exception {
-        Scanner scanner = new Scanner(System.in);
+        private static final Set<String> BUILTINS =
+                Set.of("echo", "type", "pwd");
 
-        while (true) {
-            System.out.print("$ ");
-            System.out.flush();
+        public static void main(String[] args) throws Exception {
+            Scanner scanner = new Scanner(System.in);
 
-            if (!scanner.hasNextLine()) {
-                break;
+            while (true) {
+                System.out.print("$ ");
+                System.out.flush();
+
+                if (!scanner.hasNextLine()) {
+                    break;
+                }
+
+                String input = scanner.nextLine().trim();
+
+                if (input.isEmpty()) {
+                    continue;
+                }
+
+                if (input.equals("exit 0")) {
+                    break;
+                }
+
+                if (input.contains("2>")) {
+                    String[] parts = input.split("2>", 2);
+                    redirectStderr(parts[0].trim(), parts[1].trim());
+                    continue;
+                }
+
+                if (input.contains("1>>")) {
+                    String[] parts = input.split("1>>", 2);
+                    redirectStdout(
+                            parts[0].trim(),
+                            parts[1].trim(),
+                            true
+                    );
+                    continue;
+                }
+
+                if (input.contains(">>")) {
+                    String[] parts = input.split(">>", 2);
+                    redirectStdout(
+                            parts[0].trim(),
+                            parts[1].trim(),
+                            true
+                    );
+                    continue;
+                }
+
+                if (input.contains("1>")) {
+                    String[] parts = input.split("1>", 2);
+                    redirectStdout(
+                            parts[0].trim(),
+                            parts[1].trim(),
+                            false
+                    );
+                    continue;
+                }
+
+                if (input.contains(">")) {
+                    String[] parts = input.split(">", 2);
+                    redirectStdout(
+                            parts[0].trim(),
+                            parts[1].trim(),
+                            false
+                    );
+                    continue;
+                }
+
+                System.out.print(executeCommand(input));
             }
-
-            String input = scanner.nextLine().trim();
-
-            if (input.isEmpty()) {
-                continue;
-            }
-
-            if (input.equals("exit 0")) {
-                break;
-            }
-
-            // Redirect stderr: 2>
-            if (input.contains("2>")) {
-                String[] parts = input.split("2>", 2);
-                String commandPart = parts[0].trim();
-                String fileName = parts[1].trim();
-
-                redirectStderr(commandPart, fileName);
-                continue;
-            }
-
-            // Append stdout: 1>>
-            if (input.contains("1>>")) {
-                String[] parts = input.split("1>>", 2);
-                String commandPart = parts[0].trim();
-                String fileName = parts[1].trim();
-
-                redirectStdout(commandPart, fileName, true);
-                continue;
-            }
-
-            // Append stdout: >>
-            if (input.contains(">>")) {
-                String[] parts = input.split(">>", 2);
-                String commandPart = parts[0].trim();
-                String fileName = parts[1].trim();
-
-                redirectStdout(commandPart, fileName, true);
-                continue;
-            }
-
-            // Overwrite stdout: 1>
-            if (input.contains("1>")) {
-                String[] parts = input.split("1>", 2);
-                String commandPart = parts[0].trim();
-                String fileName = parts[1].trim();
-
-                redirectStdout(commandPart, fileName, false);
-                continue;
-            }
-
-            // Overwrite stdout: >
-            if (input.contains(">")) {
-                String[] parts = input.split(">", 2);
-                String commandPart = parts[0].trim();
-                String fileName = parts[1].trim();
-
-                redirectStdout(commandPart, fileName, false);
-                continue;
-            }
-
-            System.out.print(executeCommand(input));
         }
-    }
 
-    private static void redirectStdout(
-            String commandLine,
-            String fileName,
-            boolean append
-    ) throws Exception {
-        String[] tokens = commandLine.trim().split("\\s+");
-        Path outputPath = Paths.get(fileName);
+        private static void redirectStdout(
+                String commandLine,
+                String fileName,
+                boolean append
+        ) throws Exception {
+            String[] tokens = commandLine.split("\\s+");
+            Path outputPath = Paths.get(fileName);
 
-        if (isBuiltin(tokens[0])) {
-            String output = executeCommand(commandLine);
+            if (isBuiltin(tokens[0])) {
+                String output = executeCommand(commandLine);
 
-            if (append) {
-                Files.writeString(
-                        outputPath,
-                        output,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.APPEND
+                if (append) {
+                    Files.writeString(
+                            outputPath,
+                            output,
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.APPEND
+                    );
+                } else {
+                    Files.writeString(
+                            outputPath,
+                            output,
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.TRUNCATE_EXISTING
+                    );
+                }
+
+                return;
+            }
+
+            try {
+                ProcessBuilder builder = new ProcessBuilder(tokens);
+
+                if (append) {
+                    builder.redirectOutput(
+                            ProcessBuilder.Redirect.appendTo(
+                                    outputPath.toFile()
+                            )
+                    );
+                } else {
+                    builder.redirectOutput(
+                            ProcessBuilder.Redirect.to(
+                                    outputPath.toFile()
+                            )
+                    );
+                }
+
+                builder.redirectError(
+                        ProcessBuilder.Redirect.INHERIT
                 );
-            } else {
+
+                Process process = builder.start();
+                process.waitFor();
+            } catch (Exception exception) {
+                System.err.println(
+                        tokens[0] + ": command not found"
+                );
+            }
+        }
+
+        private static void redirectStderr(
+                String commandLine,
+                String fileName
+        ) throws Exception {
+            String[] tokens = commandLine.split("\\s+");
+            Path errorPath = Paths.get(fileName);
+
+            if (isBuiltin(tokens[0])) {
                 Files.writeString(
-                        outputPath,
-                        output,
+                        errorPath,
+                        "",
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.TRUNCATE_EXISTING
+                );
+
+                System.out.print(executeCommand(commandLine));
+                return;
+            }
+
+            try {
+                ProcessBuilder builder = new ProcessBuilder(tokens);
+
+                builder.redirectOutput(
+                        ProcessBuilder.Redirect.INHERIT
+                );
+
+                builder.redirectError(
+                        ProcessBuilder.Redirect.to(
+                                errorPath.toFile()
+                        )
+                );
+
+                Process process = builder.start();
+                process.waitFor();
+            } catch (Exception exception) {
+                Files.writeString(
+                        errorPath,
+                        tokens[0] + ": command not found\n",
                         StandardOpenOption.CREATE,
                         StandardOpenOption.TRUNCATE_EXISTING
                 );
             }
-
-            return;
         }
 
-        try {
-            ProcessBuilder builder = new ProcessBuilder(tokens);
+        private static String executeCommand(
+                String commandLine
+        ) throws Exception {
+            String[] tokens = commandLine.trim().split("\\s+");
 
-            if (append) {
-                builder.redirectOutput(
-                        ProcessBuilder.Redirect.appendTo(outputPath.toFile())
-                );
-            } else {
-                builder.redirectOutput(
-                        ProcessBuilder.Redirect.to(outputPath.toFile())
-                );
-            }
-
-            // Only stdout is redirected. Stderr remains visible.
-            builder.redirectError(ProcessBuilder.Redirect.INHERIT);
-
-            Process process = builder.start();
-            process.waitFor();
-        } catch (Exception exception) {
-            System.err.println(tokens[0] + ": command not found");
-        }
-    }
-
-    private static void redirectStderr(
-            String commandLine,
-            String fileName
-    ) throws Exception {
-        String[] tokens = commandLine.trim().split("\\s+");
-        Path errorPath = Paths.get(fileName);
-
-        if (isBuiltin(tokens[0])) {
-            Files.writeString(
-                    errorPath,
-                    "",
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING
-            );
-
-            System.out.print(executeCommand(commandLine));
-            return;
-        }
-
-        try {
-            ProcessBuilder builder = new ProcessBuilder(tokens);
-
-            // Stdout remains visible.
-            builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-
-            // Only stderr is redirected.
-            builder.redirectError(
-                    ProcessBuilder.Redirect.to(errorPath.toFile())
-            );
-
-            Process process = builder.start();
-            process.waitFor();
-        } catch (Exception exception) {
-            Files.writeString(
-                    errorPath,
-                    tokens[0] + ": command not found\n",
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING
-            );
-        }
-    }
-
-    private static String executeCommand(String commandLine) throws Exception {
-        String[] tokens = commandLine.trim().split("\\s+");
-
-        if (tokens.length == 0 || tokens[0].isEmpty()) {
-            return "";
-        }
-
-        String command = tokens[0];
-
-        if (command.equals("echo")) {
-            return String.join(
-                    " ",
-                    Arrays.copyOfRange(tokens, 1, tokens.length)
-            ) + "\n";
-        }
-
-        if (command.equals("pwd")) {
-            return System.getProperty("user.dir") + "\n";
-        }
-
-        if (command.equals("type")) {
-            if (tokens.length < 2) {
+            if (tokens.length == 0 || tokens[0].isEmpty()) {
                 return "";
             }
 
-            String target = tokens[1];
+            String command = tokens[0];
 
-            if (BUILTINS.contains(target) || target.equals("exit")) {
-                return target + " is a shell builtin\n";
+            if (command.equals("echo")) {
+                return String.join(
+                        " ",
+                        Arrays.copyOfRange(
+                                tokens,
+                                1,
+                                tokens.length
+                        )
+                ) + "\n";
             }
 
-            String executablePath = findExecutable(target);
-
-            if (executablePath != null) {
-                return target + " is " + executablePath + "\n";
+            if (command.equals("pwd")) {
+                return System.getProperty("user.dir") + "\n";
             }
 
-            return target + ": not found\n";
+            if (command.equals("type")) {
+                if (tokens.length < 2) {
+                    return "";
+                }
+
+                String target = tokens[1];
+
+                if (BUILTINS.contains(target)
+                        || target.equals("exit")) {
+                    return target
+                            + " is a shell builtin\n";
+                }
+
+                String executablePath =
+                        findExecutable(target);
+
+                if (executablePath != null) {
+                    return target
+                            + " is "
+                            + executablePath
+                            + "\n";
+                }
+
+                return target + ": not found\n";
+            }
+
+            try {
+                ProcessBuilder builder =
+                        new ProcessBuilder(tokens);
+
+                builder.redirectError(
+                        ProcessBuilder.Redirect.INHERIT
+                );
+
+                Process process = builder.start();
+                String output;
+
+                try (InputStream inputStream =
+                             process.getInputStream()) {
+                    output = new String(
+                            inputStream.readAllBytes()
+                    );
+                }
+
+                process.waitFor();
+                return output;
+            } catch (Exception exception) {
+                return command + ": command not found\n";
+            }
         }
 
-        try {
-            ProcessBuilder builder = new ProcessBuilder(tokens);
+        private static boolean isBuiltin(String command) {
+            return BUILTINS.contains(command);
+        }
 
-            // Keep stderr visible while capturing stdout.
-            builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        private static String findExecutable(String command) {
+            String pathEnvironment = System.getenv("PATH");
 
-            Process process = builder.start();
-            String output;
-
-            try (InputStream inputStream = process.getInputStream()) {
-                output = new String(inputStream.readAllBytes());
+            if (pathEnvironment == null) {
+                return null;
             }
 
-            process.waitFor();
-            return output;
-        } catch (Exception exception) {
-            return command + ": command not found\n";
-        }
-    }
+            for (String directory :
+                    pathEnvironment.split(
+                            File.pathSeparator
+                    )) {
+                Path path = Paths.get(
+                        directory,
+                        command
+                );
 
-    private static boolean isBuiltin(String command) {
-        return BUILTINS.contains(command);
-    }
+                if (Files.exists(path)
+                        && Files.isExecutable(path)) {
+                    return path.toString();
+                }
+            }
 
-    private static String findExecutable(String command) {
-        String pathEnvironment = System.getenv("PATH");
-
-        if (pathEnvironment == null) {
             return null;
         }
-
-        for (String directory : pathEnvironment.split(File.pathSeparator)) {
-            Path path = Paths.get(directory, command);
-
-            if (Files.exists(path) && Files.isExecutable(path)) {
-                return path.toString();
-            }
-        }
-
-        return null;
     }
-}
